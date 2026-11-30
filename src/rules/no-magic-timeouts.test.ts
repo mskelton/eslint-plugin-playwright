@@ -83,10 +83,7 @@ runRuleTester('no-magic-timeouts', rule, {
           await page.getByTestId('total').waitFor({ timeout: 15_000 })
         }
       `,
-      errors: [
-        { messageId: 'repeatedMagicTimeout' },
-        { messageId: 'repeatedMagicTimeout' },
-      ],
+      errors: [{ messageId: 'repeatedMagicTimeout' }, { messageId: 'repeatedMagicTimeout' }],
       options: [{ checkDefaults: true, minOccurrences: 2 }],
     },
     // Action options
