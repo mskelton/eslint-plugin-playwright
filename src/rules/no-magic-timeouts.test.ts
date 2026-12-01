@@ -1,7 +1,7 @@
 import dedent from 'dedent'
 import { Linter } from 'eslint'
 import { expect, it } from 'vitest'
-import { runRuleTester } from '../utils/rule-tester.js'
+import { runRuleTester, runTSRuleTester } from '../utils/rule-tester.js'
 import rule from './no-magic-timeouts.js'
 
 runRuleTester('no-magic-timeouts', rule, {
@@ -85,6 +85,33 @@ runRuleTester('no-magic-timeouts', rule, {
       `,
       errors: [{ messageId: 'repeatedMagicTimeout' }, { messageId: 'repeatedMagicTimeout' }],
       options: [{ checkDefaults: true, minOccurrences: 2 }],
+    },
+    // setTimeout inside a defineConfig callback still counts
+    {
+      code: dedent`
+        export default defineConfig({ globalSetup: () => { test.setTimeout(5000) } })
+        test.setTimeout(5000)
+      `,
+      errors: [{ messageId: 'repeatedMagicTimeout' }, { messageId: 'repeatedMagicTimeout' }],
+      options: [{ minOccurrences: 2 }],
+    },
+    // checkDefaults: renamed keys are matched against parameterNames too
+    {
+      code: `function f({ waitMs: y = 6 } = {}) {}`,
+      errors: [{ messageId: 'noMagicTimeout' }],
+      options: [{ checkDefaults: true }],
+    },
+    // checkDefaults: renamed key onto a member target
+    {
+      code: `({ timeout: this.timeout = 5000 } = opts)`,
+      errors: [{ column: 28, messageId: 'noMagicTimeout' }],
+      options: [{ checkDefaults: true }],
+    },
+    // checkDefaults: snake_case names
+    {
+      code: `function f(timeout_ms = 5000, wait_ms = 100) {}`,
+      errors: [{ messageId: 'noMagicTimeout' }, { messageId: 'noMagicTimeout' }],
+      options: [{ checkDefaults: true }],
     },
     // Action options
     {
@@ -316,6 +343,11 @@ runRuleTester('no-magic-timeouts', rule, {
       code: `const a = 1`,
       options: [{ parameterNames: '(' }],
     },
+    // checkDefaults: shorthand keys are judged by parameterNames alone
+    {
+      code: `function f({ timeout = 5000 } = {}) {}`,
+      options: [{ checkDefaults: true, parameterNames: '^deadline$' }],
+    },
     // checkDefaults: non-literal and allowed defaults
     {
       code: `function open(timeout = DEFAULT_TIMEOUT, delay = 2 * BASE) {}`,
@@ -326,6 +358,30 @@ runRuleTester('no-magic-timeouts', rule, {
       options: [{ allow: [0], checkDefaults: true }],
     },
   ],
+})
+
+runTSRuleTester('no-magic-timeouts (TypeScript)', rule, {
+  invalid: [
+    {
+      code: `test.setTimeout(5000 as number)`,
+      errors: [{ messageId: 'noMagicTimeout' }],
+    },
+    {
+      code: `page.click('a', { timeout: 5000 } as ClickOptions)`,
+      errors: [{ messageId: 'noMagicTimeout' }],
+    },
+    {
+      code: `function f(timeout = 5000 as const) {}`,
+      errors: [{ messageId: 'noMagicTimeout' }],
+      options: [{ checkDefaults: true }],
+    },
+    {
+      code: `function f(options = { timeout: 5000 } satisfies Options) {}`,
+      errors: [{ messageId: 'noMagicTimeout' }],
+      options: [{ checkDefaults: true }],
+    },
+  ],
+  valid: [`function f(timeout: number = DEFAULT_TIMEOUT) {}`],
 })
 
 it('reports an invalid parameterNames pattern clearly', () => {

@@ -11,6 +11,7 @@ import type { NodeWithParent } from '../utils/types.js'
  * reference is exactly what this rule is asking for.
  */
 function evaluate(node: ESTree.Node): number | undefined {
+  node = unwrap(node)
   if (node.type === 'Literal') {
     return typeof node.value === 'number' ? node.value : undefined
   }
@@ -42,6 +43,29 @@ function evaluate(node: ESTree.Node): number | undefined {
   }
 
   return undefined
+}
+
+const typeWrappers = new Set([
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion',
+])
+
+/** Strips TS-only wrappers such as `5000 as const` or `{...} satisfies T`. */
+function unwrap(node: ESTree.Node): ESTree.Node {
+  while (typeWrappers.has(node.type)) {
+    node = (node as unknown as { expression: ESTree.Node }).expression
+  }
+  return node
+}
+
+/** The outermost TS wrapper around `node`, or `node` itself. */
+function wrapped(node: NodeWithParent): NodeWithParent {
+  while (node.parent && typeWrappers.has(node.parent.type)) {
+    node = node.parent as NodeWithParent
+  }
+  return node
 }
 
 /**
@@ -87,7 +111,7 @@ export default createRule({
       allow = [],
       checkDefaults = false,
       minOccurrences = 1,
-      parameterNames = 'timeout(Ms)?$|budgetMs$|^(ms|wait|poll)(Ms)?$',
+      parameterNames = 'timeout(_?ms)?$|budget_?ms$|^(ms|wait|poll)(_?ms)?$',
       properties = ['timeout'],
     } = (context.options?.[0] ?? {}) as {
       allow?: number[]
@@ -122,7 +146,7 @@ export default createRule({
 
     function collect(node: ESTree.Node & Partial<NodeWithParent>) {
       const value = evaluate(node)
-      if (value === undefined || allowed.has(value) || isInsideConfig(node as NodeWithParent)) {
+      if (value === undefined || allowed.has(value)) {
         return
       }
 
@@ -138,18 +162,24 @@ export default createRule({
       // `(timeout = 15_000) => {}`, `({ budgetMs = 60_000 } = {}) => {}`, and
       // the renamed `({ timeout: t = 5000 }) => {}`
       'AssignmentPattern'(node) {
-        if (!budgetName || node.left.type !== 'Identifier') {
+        if (!budgetName || isInsideConfig(node as NodeWithParent)) {
           return
         }
 
+        // A renamed key is checked by its key, since `t` says nothing. A
+        // shorthand key is the binding name, so `parameterNames` alone decides.
         const parent = (node as NodeWithParent).parent
-        const renamedKey =
+        const key =
           parent.type === 'Property' &&
           parent.value === node &&
-          (!parent.computed || parent.key.type === 'Literal') &&
-          timeoutProperties.has(getStringValue(parent.key))
+          !parent.shorthand &&
+          (!parent.computed || parent.key.type === 'Literal')
+            ? getStringValue(parent.key)
+            : undefined
+        const keyMatches = !!key && (timeoutProperties.has(key) || budgetName.test(key))
+        const nameMatches = node.left.type === 'Identifier' && budgetName.test(node.left.name)
 
-        if (renamedKey || budgetName.test(node.left.name)) {
+        if (keyMatches || nameMatches) {
           collect(node.right)
         }
       },
@@ -194,15 +224,14 @@ export default createRule({
         }
 
         const object = (node as NodeWithParent).parent as NodeWithParent | undefined
-        if (object?.type !== 'ObjectExpression') {
+        if (object?.type !== 'ObjectExpression' || isInsideConfig(object)) {
           return
         }
         // `options = { timeout: 15_000 }` is a default that is forwarded as-is
+        const outer = wrapped(object)
         const isDefault =
-          checkDefaults &&
-          object.parent.type === 'AssignmentPattern' &&
-          object.parent.right === object
-        if (!isCallArgument(object) && !isDefault) {
+          checkDefaults && outer.parent.type === 'AssignmentPattern' && outer.parent.right === outer
+        if (!isCallArgument(outer) && !isDefault) {
           return
         }
 

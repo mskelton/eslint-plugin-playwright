@@ -175,6 +175,13 @@ function retry(fn, retryBudget = 3) {}
 Defaults are counted together with inline options for `minOccurrences`, and
 `allow` and the `defineConfig()` exemption apply to them too.
 
+A destructured default is matched by its key when the key is renamed
+(`{ timeout: limit = 5_000 }`), against both `properties` and
+`parameterNames`. A shorthand key (`{ timeout = 5_000 }`) is the binding name,
+so `parameterNames` alone decides. Option-object defaults are checked one level
+deep: `{ timeout: 5_000 }` is reported, `{ navigation: { timeout: 5_000 } }` is
+not.
+
 Unlike the inline check, this option matches on names alone, so it also reports
 helpers that have nothing to do with Playwright. If that is noisy, enable it
 only for your test and page-object files with a `files` glob.
@@ -216,14 +223,21 @@ as the same timeout. Values excluded by `allow` are never counted.
 
 A case-insensitive regular expression for the binding names that
 [`checkDefaults`](#checkdefaults) treats as timeout budgets. Defaults to
-`"timeout(Ms)?$|budgetMs$|^(ms|wait|poll)(Ms)?$"`, which matches names such
-as `timeout`, `navigationTimeout`, `budgetMs`, `ms`, and `waitMs`.
+`"timeout(_?ms)?$|budget_?ms$|^(ms|wait|poll)(_?ms)?$"`, which matches names such
+as `timeout`, `navigationTimeout`, `budgetMs`, `ms`, `waitMs`, and
+`timeout_ms`. It has no effect unless `checkDefaults` is on, and the pattern is
+only compiled then, so an invalid one is reported once you enable it.
 
 The default is anchored on purpose. It does not match every name ending in
 `Ms`, since `nowMs` and `closedAtMs` usually hold timestamps, nor names that
 merely contain a budget word, since `retryBudget` and `maxTimeouts` usually hold
 counts. It also leaves out `delay`, which in Playwright paces input (as in
-`click({ delay: 100 })`) rather than bounding a wait.
+`click({ delay: 100 })`) rather than bounding a wait. It does still match
+counts named after a timeout event, such as `retriesOnTimeout`, and it does not
+match unit-suffixed names such as `timeoutSeconds`.
+
+The pattern is always case-insensitive, so it cannot tell `waitMs` from `items`
+by case. Anchor on a whole word (`^idleMs$`) rather than a bare `Ms$` suffix.
 
 Setting this option replaces the default rather than extending it, so copy the
 default if you want to keep it:
@@ -234,7 +248,7 @@ default if you want to keep it:
     "error",
     {
       "checkDefaults": true,
-      "parameterNames": "timeout(Ms)?$|budgetMs$|^(ms|wait|poll)(Ms)?$|^deadline(Ms)?$"
+      "parameterNames": "timeout(_?ms)?$|budget_?ms$|^(ms|wait|poll)(_?ms)?$|^deadline(Ms)?$"
     }
   ]
 }
