@@ -139,7 +139,11 @@ class Chain {
       case 'CallExpression':
         // In `test.extend({})('title', fn)` the `extend` is not part of the
         // test chain, so an inline `test.extend({})` is replaced by its object.
-        if (node !== this.#top && node.callee.type === 'MemberExpression' && this.#isTestExtend(node)) {
+        if (
+          node !== this.#top &&
+          node.callee.type === 'MemberExpression' &&
+          this.#isTestExtend(node)
+        ) {
           return this.#buildChain(node.callee.object)
         }
 
