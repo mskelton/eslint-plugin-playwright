@@ -11,6 +11,7 @@ import type { NodeWithParent } from '../utils/types.js'
  * reference is exactly what this rule is asking for.
  */
 function evaluate(node: ESTree.Node): number | undefined {
+  node = unwrap(node)
   if (node.type === 'Literal') {
     return typeof node.value === 'number' ? node.value : undefined
   }
@@ -42,6 +43,29 @@ function evaluate(node: ESTree.Node): number | undefined {
   }
 
   return undefined
+}
+
+const typeWrappers = new Set([
+  'TSAsExpression',
+  'TSNonNullExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion',
+])
+
+/** Strips TS-only wrappers such as `5000 as const` or `{...} satisfies T`. */
+function unwrap(node: ESTree.Node): ESTree.Node {
+  while (typeWrappers.has(node.type)) {
+    node = (node as unknown as { expression: ESTree.Node }).expression
+  }
+  return node
+}
+
+/** The outermost TS wrapper around `node`, or `node` itself. */
+function wrapped(node: NodeWithParent): NodeWithParent {
+  while (node.parent && typeWrappers.has(node.parent.type)) {
+    node = node.parent as NodeWithParent
+  }
+  return node
 }
 
 /**
@@ -85,12 +109,30 @@ export default createRule({
   create(context) {
     const {
       allow = [],
+      checkDefaults = false,
       minOccurrences = 1,
+      parameterNames = 'timeout(_?ms)?$|budget_?ms$|^(ms|wait|poll)(_?ms)?$',
       properties = ['timeout'],
     } = (context.options?.[0] ?? {}) as {
       allow?: number[]
+      checkDefaults?: boolean
       minOccurrences?: number
+      parameterNames?: string
       properties?: string[]
+    }
+
+    // Only compiled when used, so a bad pattern can't break linting for
+    // configs that never enable `checkDefaults`.
+    let budgetName: RegExp | undefined
+    if (checkDefaults) {
+      try {
+        budgetName = new RegExp(parameterNames, 'i')
+      } catch (error) {
+        throw new Error(
+          `no-magic-timeouts: invalid \`parameterNames\` pattern: ${(error as Error).message}`,
+          { cause: error },
+        )
+      }
     }
 
     const allowed = new Set(allow)
@@ -117,6 +159,30 @@ export default createRule({
     }
 
     return {
+      // `(timeout = 15_000) => {}`, `({ budgetMs = 60_000 } = {}) => {}`, and
+      // the renamed `({ timeout: t = 5000 }) => {}`
+      'AssignmentPattern'(node) {
+        if (!budgetName || isInsideConfig(node as NodeWithParent)) {
+          return
+        }
+
+        // A renamed key is checked by its key, since `t` says nothing. A
+        // shorthand key is the binding name, so `parameterNames` alone decides.
+        const parent = (node as NodeWithParent).parent
+        const key =
+          parent.type === 'Property' &&
+          parent.value === node &&
+          !parent.shorthand &&
+          (!parent.computed || parent.key.type === 'Literal')
+            ? getStringValue(parent.key)
+            : undefined
+        const keyMatches = !!key && (timeoutProperties.has(key) || budgetName.test(key))
+        const nameMatches = node.left.type === 'Identifier' && budgetName.test(node.left.name)
+
+        if (keyMatches || nameMatches) {
+          collect(node.right)
+        }
+      },
       'CallExpression'(node) {
         // `test.setTimeout(30000)` and `testInfo.setTimeout(30000)`
         if (
@@ -158,13 +224,14 @@ export default createRule({
         }
 
         const object = (node as NodeWithParent).parent as NodeWithParent | undefined
-        if (object?.type !== 'ObjectExpression') {
+        if (object?.type !== 'ObjectExpression' || isInsideConfig(object)) {
           return
         }
-        if (!isCallArgument(object)) {
-          return
-        }
-        if (isInsideConfig(object)) {
+        // `options = { timeout: 15_000 }` is a default that is forwarded as-is
+        const outer = wrapped(object)
+        const isDefault =
+          checkDefaults && outer.parent.type === 'AssignmentPattern' && outer.parent.right === outer
+        if (!isCallArgument(outer) && !isDefault) {
           return
         }
 
@@ -192,9 +259,16 @@ export default createRule({
             items: { type: 'number' },
             type: 'array',
           },
+          checkDefaults: {
+            type: 'boolean',
+          },
           minOccurrences: {
             minimum: 1,
             type: 'integer',
+          },
+          parameterNames: {
+            minLength: 1,
+            type: 'string',
           },
           properties: {
             items: { type: 'string' },
