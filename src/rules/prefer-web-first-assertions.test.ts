@@ -128,6 +128,40 @@ runRuleTester('prefer-web-first-assertions', rule, {
         await expect(isBarVisible).toBeVisible()
       `),
     },
+    // Variable is referenced elsewhere — report, but offer no autofix
+    {
+      code: test(`
+        const isBarVisible = await locatorFoo.locator(".bar").isVisible()
+        if (isBarVisible) return
+        expect(isBarVisible).toBe(true)
+      `),
+      errors: [
+        {
+          column: 9,
+          data: { matcher: 'toBeVisible', method: 'isVisible' },
+          endColumn: 29,
+          line: 4,
+          messageId: 'useWebFirstAssertion',
+        },
+      ],
+    },
+    {
+      code: test(`
+        let labelName = 'default'
+        labelName = await labels.first().textContent()
+        console.log(labelName)
+        expect(labelName).toBeTruthy()
+      `),
+      errors: [
+        {
+          column: 9,
+          data: { matcher: 'toHaveText', method: 'textContent' },
+          endColumn: 26,
+          line: 5,
+          messageId: 'useWebFirstAssertion',
+        },
+      ],
+    },
     {
       code: test('expect(await page.locator(".tweet").isVisible()).toEqual(true)'),
       errors: [

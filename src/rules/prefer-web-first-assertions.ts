@@ -1,3 +1,5 @@
+import type { Rule, Scope } from 'eslint'
+import type * as ESTree from 'estree'
 import {
   dereference,
   findParent,
@@ -7,6 +9,71 @@ import {
 } from '../utils/ast.js'
 import { createRule } from '../utils/createRule.js'
 import { parseFnCall } from '../utils/parseFnCall.js'
+
+/** Find the variable an identifier resolves to, walking up the scope chain. */
+function findVariable(scope: Scope.Scope, name: string) {
+  let current: Scope.Scope | null = scope
+  while (current) {
+    const variable = current.set.get(name)
+    if (variable) {
+      return variable
+    }
+    current = current.upper
+  }
+}
+
+/**
+ * The fixer rewrites the declaration the expect argument was dereferenced
+ * from. If that variable is read anywhere besides this expect call, applying
+ * the fix would leave those usages operating on a Locator instead of the
+ * original value, so no autofix may be offered.
+ */
+function isUnsafeDereference(
+  context: Rule.RuleContext,
+  argNode: ESTree.Node | undefined,
+  argument: ESTree.Node | undefined,
+) {
+  if (argNode?.type !== 'Identifier' || argument === argNode) {
+    return false
+  }
+
+  const variable = findVariable(context.sourceCode.getScope(argNode), argNode.name)
+  if (!variable) {
+    return false
+  }
+
+  const owner = (argument as Rule.Node | undefined)?.parent
+  const isReassignment = owner?.type === 'AssignmentExpression'
+  const ownerRangeEnd = owner?.range?.[1] ?? 0
+
+  // Reads of the variable other than this expect argument would break if the
+  // declaration were rewritten. For reassignments, reads before the
+  // assignment refer to a different value and are safe. Reads after a later
+  // write also refer to a different value.
+  return variable.references.some((ref) => {
+    if (!ref.isRead()) {
+      return false
+    }
+    if (ref.identifier.range?.[0] === argNode.range?.[0]) {
+      return false
+    }
+    const readPos = ref.identifier.range?.[0] ?? 0
+    if (isReassignment && readPos < ownerRangeEnd) {
+      return false
+    }
+    const hasIntermediateWrite = variable.references.some((w) => {
+      if (!w.isWrite()) {
+        return false
+      }
+      const writePos = w.identifier.range?.[0] ?? 0
+      return writePos > ownerRangeEnd && writePos < readPos
+    })
+    if (hasIntermediateWrite) {
+      return false
+    }
+    return true
+  })
+}
 
 type MethodConfig = {
   fixable?: boolean
@@ -78,7 +145,8 @@ export default createRule({
           return
         }
 
-        const arg = dereference(context, fnCall.args[0])
+        const argNode = fnCall.args[0]
+        const arg = dereference(context, argNode)
         if (!arg) {
           return
         }
@@ -128,70 +196,77 @@ export default createRule({
         }
 
         const { callee } = call
+        // When the argument was dereferenced from a variable that is used
+        // elsewhere, the fixer would rewrite its declaration and break those
+        // usages — report without an autofix in that case.
+        const fix = isUnsafeDereference(context, argNode, arg)
+          ? undefined
+          : (fixer: Rule.RuleFixer) => {
+              const methodArgs = call.type === 'CallExpression' ? call.arguments : []
+
+              const methodEnd = methodArgs.length
+                ? methodArgs.at(-1)!.range![1] + 1
+                : callee.property.range![1] + 2
+
+              const fixes = [
+                // Add await to the expect call
+                fixer.insertTextBefore(expect, 'await '),
+                // Remove the await keyword
+                fixer.replaceTextRange([arg.range![0], call.range![0]], ''),
+                // Remove the old Playwright method and any arguments
+                fixer.replaceTextRange([callee.property.range![0] - 1, methodEnd], ''),
+              ]
+
+              // Remove not from matcher chain if no longer needed
+              if (isInverse && notModifier) {
+                const notRange = notModifier.range!
+                fixes.push(fixer.removeRange([notRange[0], notRange[1] + 1]))
+              }
+
+              // Add not to the matcher chain if no inverse matcher exists
+              if (!methodConfig.inverse && !notModifier && isFalsy) {
+                fixes.push(fixer.insertTextBefore(fnCall.matcher, 'not.'))
+              }
+
+              fixes.push(fixer.replaceText(fnCall.matcher, newMatcher))
+
+              // Remove boolean argument if it exists
+              const [matcherArg] = fnCall.matcherArgs ?? []
+              if (matcherArg && isBooleanLiteral(matcherArg)) {
+                fixes.push(fixer.remove(matcherArg))
+              }
+
+              // Add the prop argument if needed
+              else if (methodConfig.prop && matcherArg) {
+                const propArg = methodConfig.prop
+                const variable = getStringValue(matcherArg)
+                const args = `{ ${propArg}: ${variable} }`
+
+                fixes.push(fixer.replaceText(matcherArg, args))
+              }
+
+              // Add the new matcher arguments if needed
+              const hasOtherArgs = !!methodArgs.filter((arg) => !isBooleanLiteral(arg)).length
+
+              if (methodArgs) {
+                const range = fnCall.matcher.range!
+                const stringArgs = methodArgs
+                  .map((arg) => getRawValue(arg))
+                  .concat(hasOtherArgs ? '' : [])
+                  .join(', ')
+
+                fixes.push(fixer.insertTextAfterRange([range[0], range[1] + 1], stringArgs))
+              }
+
+              return fixes
+            }
+
         context.report({
           data: {
             matcher: newMatcher,
             method,
           },
-          fix: (fixer) => {
-            const methodArgs = call.type === 'CallExpression' ? call.arguments : []
-
-            const methodEnd = methodArgs.length
-              ? methodArgs.at(-1)!.range![1] + 1
-              : callee.property.range![1] + 2
-
-            const fixes = [
-              // Add await to the expect call
-              fixer.insertTextBefore(expect, 'await '),
-              // Remove the await keyword
-              fixer.replaceTextRange([arg.range![0], call.range![0]], ''),
-              // Remove the old Playwright method and any arguments
-              fixer.replaceTextRange([callee.property.range![0] - 1, methodEnd], ''),
-            ]
-
-            // Remove not from matcher chain if no longer needed
-            if (isInverse && notModifier) {
-              const notRange = notModifier.range!
-              fixes.push(fixer.removeRange([notRange[0], notRange[1] + 1]))
-            }
-
-            // Add not to the matcher chain if no inverse matcher exists
-            if (!methodConfig.inverse && !notModifier && isFalsy) {
-              fixes.push(fixer.insertTextBefore(fnCall.matcher, 'not.'))
-            }
-
-            fixes.push(fixer.replaceText(fnCall.matcher, newMatcher))
-
-            // Remove boolean argument if it exists
-            const [matcherArg] = fnCall.matcherArgs ?? []
-            if (matcherArg && isBooleanLiteral(matcherArg)) {
-              fixes.push(fixer.remove(matcherArg))
-            }
-
-            // Add the prop argument if needed
-            else if (methodConfig.prop && matcherArg) {
-              const propArg = methodConfig.prop
-              const variable = getStringValue(matcherArg)
-              const args = `{ ${propArg}: ${variable} }`
-
-              fixes.push(fixer.replaceText(matcherArg, args))
-            }
-
-            // Add the new matcher arguments if needed
-            const hasOtherArgs = !!methodArgs.filter((arg) => !isBooleanLiteral(arg)).length
-
-            if (methodArgs) {
-              const range = fnCall.matcher.range!
-              const stringArgs = methodArgs
-                .map((arg) => getRawValue(arg))
-                .concat(hasOtherArgs ? '' : [])
-                .join(', ')
-
-              fixes.push(fixer.insertTextAfterRange([range[0], range[1] + 1], stringArgs))
-            }
-
-            return fixes
-          },
+          fix,
           messageId: 'useWebFirstAssertion',
           node: expect,
         })
