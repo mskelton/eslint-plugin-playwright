@@ -1,10 +1,4 @@
-import {
-  dereference,
-  findParent,
-  getRawValue,
-  getStringValue,
-  isBooleanLiteral,
-} from '../utils/ast.js'
+import { dereference, findParent, getStringValue, isBooleanLiteral } from '../utils/ast.js'
 import { createRule } from '../utils/createRule.js'
 import { parseFnCall } from '../utils/parseFnCall.js'
 
@@ -136,6 +130,13 @@ export default createRule({
           fix: (fixer) => {
             const methodArgs = call.type === 'CallExpression' ? call.arguments : []
 
+            // A page method's selector and options such as `timeout` have no
+            // place in the new matcher, so only the attribute name of
+            // `getAttribute()` is kept.
+            if (methodArgs.length > (method === 'getAttribute' ? 1 : 0)) {
+              return null
+            }
+
             const methodEnd = methodArgs.length
               ? methodArgs.at(-1)!.range![1] + 1
               : callee.property.range![1] + 2
@@ -183,7 +184,7 @@ export default createRule({
             if (methodArgs) {
               const range = fnCall.matcher.range!
               const stringArgs = methodArgs
-                .map((arg) => getRawValue(arg))
+                .map((arg) => context.sourceCode.getText(arg))
                 .concat(hasOtherArgs ? '' : [])
                 .join(', ')
 
