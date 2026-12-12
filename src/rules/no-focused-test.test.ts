@@ -142,6 +142,23 @@ runRuleTester('no-focused-test', rule, {
         },
       ],
     },
+    {
+      code: 'test.extend({}).only("skip this test", async ({ page }) => {});',
+      errors: [
+        {
+          column: 17,
+          endColumn: 21,
+          line: 1,
+          messageId,
+          suggestions: [
+            {
+              messageId: 'suggestRemoveOnly',
+              output: 'test.extend({})("skip this test", async ({ page }) => {});',
+            },
+          ],
+        },
+      ],
+    },
     // Global aliases
     {
       code: 'it.only("skip this test", () => {});',
