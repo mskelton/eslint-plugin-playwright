@@ -193,6 +193,18 @@ runRuleTester('prefer-web-first-assertions', rule, {
       ],
       output: test('await expect(page.locator(".button")).toBeHidden()'),
     },
+    {
+      code: test('expect(await foo.isVisible({ timeout: 1000 })).toBe(true)'),
+      errors: [
+        {
+          column: 28,
+          data: { matcher: 'toBeVisible', method: 'isVisible' },
+          endColumn: 74,
+          line: 1,
+          messageId: 'useWebFirstAssertion',
+        },
+      ],
+    },
 
     // isHidden
     {
@@ -333,6 +345,19 @@ runRuleTester('prefer-web-first-assertions', rule, {
         'await expect(page.locator(".element")).toHaveAttribute("data-testid", "submit")',
       ),
     },
+    {
+      code: test('expect(await foo.getAttribute(name)).toBe("bar")'),
+      errors: [
+        {
+          column: 28,
+          data: { matcher: 'toHaveAttribute', method: 'getAttribute' },
+          endColumn: 64,
+          line: 1,
+          messageId: 'useWebFirstAssertion',
+        },
+      ],
+      output: test('await expect(foo).toHaveAttribute(name, "bar")'),
+    },
 
     // innerText
     {
@@ -414,6 +439,18 @@ runRuleTester('prefer-web-first-assertions', rule, {
         },
       ],
       output: test('await expect(page.locator(".input")).toHaveValue("user input")'),
+    },
+    {
+      code: test('expect(await page.inputValue("#title")).toBe("foo")'),
+      errors: [
+        {
+          column: 28,
+          data: { matcher: 'toHaveValue', method: 'inputValue' },
+          endColumn: 67,
+          line: 1,
+          messageId: 'useWebFirstAssertion',
+        },
+      ],
     },
 
     // textContent
