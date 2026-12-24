@@ -16,11 +16,27 @@ export function replaceAccessorFixer(fixer: Rule.RuleFixer, node: ESTree.Node, t
   return fixer.replaceTextRange([start + getRangeOffset(node), end - getRangeOffset(node)], text)
 }
 
+/** Removes the only argument of a call, and the trailing comma after it if there is one. */
+export function removeArgumentFixer(
+  context: Rule.RuleContext,
+  fixer: Rule.RuleFixer,
+  argument: ESTree.Node,
+) {
+  const nextToken = context.sourceCode.getTokenAfter(argument)
+  const end = nextToken?.value === ',' ? nextToken.range[1] : argument.range![1]
+
+  return fixer.removeRange([argument.range![0], end])
+}
+
 /**
  * Removes an object property, and if it's parent object contains no other keys,
  * removes the object in it's entirety.
  */
-export function removePropertyFixer(fixer: Rule.RuleFixer, property: ESTree.Property) {
+export function removePropertyFixer(
+  context: Rule.RuleContext,
+  fixer: Rule.RuleFixer,
+  property: ESTree.Property,
+) {
   const parent = (property as NodeWithParent).parent
   if (parent?.type !== 'ObjectExpression') {
     return
@@ -28,7 +44,7 @@ export function removePropertyFixer(fixer: Rule.RuleFixer, property: ESTree.Prop
 
   // If the property is the only one in the object, remove the entire object.
   if (parent.properties.length === 1) {
-    return fixer.remove(parent)
+    return removeArgumentFixer(context, fixer, parent)
   }
 
   // If the property is the first in the object, remove the trailing comma,
