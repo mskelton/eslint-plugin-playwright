@@ -89,7 +89,7 @@ export default createRule({
                   notModifier.range![1] + 1,
                 ]),
               // Remove the `visible` or `enabled` property if it exists
-              options?.property && removePropertyFixer(fixer, options.property),
+              options?.property && removePropertyFixer(context, fixer, options.property),
               // Swap the matcher name if it's different
               call.matcherName !== newMatcherName &&
                 replaceAccessorFixer(fixer, call.matcher, newMatcherName),

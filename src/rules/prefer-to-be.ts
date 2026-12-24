@@ -2,7 +2,7 @@ import type { Rule } from 'eslint'
 import type * as ESTree from 'estree'
 import { equalityMatchers, getStringValue, isIdentifier } from '../utils/ast.js'
 import { createRule } from '../utils/createRule.js'
-import { replaceAccessorFixer } from '../utils/fixer.js'
+import { removeArgumentFixer, replaceAccessorFixer } from '../utils/fixer.js'
 import { type ParsedExpectFnCall, parseFnCall } from '../utils/parseFnCall.js'
 
 function shouldUseToBe(call: ParsedExpectFnCall) {
@@ -32,7 +32,7 @@ function reportPreferToBe(
       const fixes = [replaceAccessorFixer(fixer, call.matcher, `toBe${whatToBe}`)]
 
       if (call.matcherArgs?.length && whatToBe !== '') {
-        fixes.push(fixer.remove(call.matcherArgs[0]))
+        fixes.push(removeArgumentFixer(context, fixer, call.matcherArgs[0]))
       }
 
       if (notModifier) {

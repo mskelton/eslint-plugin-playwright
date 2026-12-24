@@ -18,6 +18,19 @@ runRuleTester('no-useless-not', rule, {
       output: 'expect(locator).toBeHidden()',
     },
     {
+      code: 'expect(locator).toBeVisible({ visible: false },)',
+      errors: [
+        {
+          column: 31,
+          data: { new: 'toBeHidden', old: 'toBeVisible', property: 'visible' },
+          endColumn: 45,
+          line: 1,
+          messageId: 'noUselessProperty',
+        },
+      ],
+      output: 'expect(locator).toBeHidden()',
+    },
+    {
       code: 'expect(locator).not.toBeVisible({ visible: true })',
       errors: [
         {

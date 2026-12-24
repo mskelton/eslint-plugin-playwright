@@ -155,6 +155,16 @@ runRuleTester('prefer-to-be: null', rule, {
       output: 'expect(null).toBeNull();',
     },
     {
+      code: 'expect(value).toBe(null,);',
+      errors: [{ column: 15, endColumn: 19, line: 1, messageId: 'useToBeNull' }],
+      output: 'expect(value).toBeNull();',
+    },
+    {
+      code: 'expect(value).toBe(\n  null, // comment\n);',
+      errors: [{ column: 15, endColumn: 19, line: 1, messageId: 'useToBeNull' }],
+      output: 'expect(value).toBeNull(\n   // comment\n);',
+    },
+    {
       code: 'expect(null).toEqual(null);',
       errors: [{ column: 14, endColumn: 21, line: 1, messageId: 'useToBeNull' }],
       output: 'expect(null).toBeNull();',
