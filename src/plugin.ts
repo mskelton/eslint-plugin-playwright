@@ -64,6 +64,7 @@ import requireTopLevelDescribe from './rules/require-top-level-describe.js'
 import validDescribeCallback from './rules/valid-describe-callback.js'
 import validExpectInPromise from './rules/valid-expect-in-promise.js'
 import validExpect from './rules/valid-expect.js'
+import validTestLocks from './rules/valid-test-locks.js'
 import validTestTags from './rules/valid-test-tags.js'
 import validTitle from './rules/valid-title.js'
 
@@ -135,6 +136,7 @@ export const plugin = {
     'valid-describe-callback': validDescribeCallback,
     'valid-expect': validExpect,
     'valid-expect-in-promise': validExpectInPromise,
+    'valid-test-locks': validTestLocks,
     'valid-test-tags': validTestTags,
     'valid-title': validTitle,
   },
